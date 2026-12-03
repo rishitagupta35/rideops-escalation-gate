@@ -252,9 +252,56 @@ CLIENT_STEPS = {
 }
 CLIENT_STEP_DEFAULT = "please update the setting described above in your account."
 
+# --- Engineering's return form: the setting engineering names when it returns a config issue ---
+# Not in today's data. These are example options per issue (assumptions) for the v1 return form.
+RETURN_SETTINGS = {
+    "Ad-hoc booking done by admin not reflecting for employee": [
+        "Ad-hoc booking is switched off for this site / shift",
+        "Booking made after the ad-hoc cutoff time",
+        "Employee not mapped to the right site / shift",
+    ],
+    "Booking cutoff changed but roster still uses old cutoff": [
+        "New cutoff saved for the wrong site or shift",
+        "Cutoff change not saved (old value still active)",
+    ],
+    "Cancelled bookings still appearing in tomorrow's roster": [
+        "Roster locked before the cancellation came in (roster lock time)",
+        "Cancellation made after the roster cutoff",
+    ],
+    "Roster uploaded via Excel but N employees missing": [
+        "Old upload template used",
+        "Employees inactive in the employee master",
+    ],
+    "Employees booked for N PM shift not showing in roster": [
+        "Shift timing inactive for this site",
+        "Bookings made after the shift's cutoff",
+    ],
+    "Employees booked for N AM shift not showing in roster": [
+        "Shift timing inactive for this site",
+        "Bookings made after the shift's cutoff",
+    ],
+    "Employees booked for night shift not showing in roster": [
+        "Night-shift timing inactive for this site",
+        "Bookings made after the shift's cutoff",
+    ],
+    "Tracking link not opening for security team": [
+        "Security team user has no tracking-link access",
+        "Tracking-link expiry set too short",
+    ],
+    "Scheduled report email not received": [
+        "Recipient missing from the report's recipient list",
+        "Client's mail server blocking our reports address",
+    ],
+    "ETA showing wrong, employees missing pickup": [
+        "Employee's pickup pin still at the old address",
+        "Driver app location permission not set to 'Always'",
+    ],
+}
+RETURN_SETTING_DEFAULT = ["A client account setting (engineering didn't name it)"]
+
 # --- Checkpoint 2: what to do for each engineering return type ----------------------
 RETURN_ACTIONS = {
-    "Config issue - returned to L1": "Engineering says this is a SETTING, not a bug. Find the setting they named, fix it at L1 (or send steps to the client admin), and add it to the checklist if it wasn't there.",
+    "Config issue - returned to L1": "Engineering says this is a SETTING, not a bug. See the setting they named, fix it at L1 (or send steps to the client admin), and add it to the checklist if it wasn't there.",
     "Insufficient info - returned to L1": "Engineering could not start. Collect every required field below before re-escalating.",
     "Not reproducible": "Engineering could not recreate it. Confirm it is still happening and capture fresh evidence (time, trip ID, screenshot).",
     "Not a bug - how-to": "Working as designed. Answer the client from the help docs and close.",
