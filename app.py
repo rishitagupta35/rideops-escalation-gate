@@ -335,10 +335,22 @@ with tab_ws:
             with col2:
                 done = True
                 if verdict == "Config issue - returned to L1":
-                    checks = cfg["checks"] if cfg else ["Check the client settings related to this issue"]
-                    done = all([st.checkbox(c, key=f"c2-{tid}-{i}") for i, c in enumerate(checks)])
-                    res = st.text_input("Result of checks", key=f"c2r-{tid}")
-                    done = done and bool(res.strip())
+                    prev = st.session_state.get(f"c1r-{tid}", "")
+                    if prev:
+                        st.success(f"Already checked at checkpoint 1: {prev}")
+                    st.markdown("**Engineering says it's a setting. Which one?** The checklist didn't catch it, "
+                                "so it's likely a setting that isn't on the list yet.")
+                    setting = st.text_input("Setting engineering named in their return note", key=f"c2set-{tid}",
+                                            help="Not in today's data. In v1 engineering picks it from a short "
+                                                 "return form.")
+                    res = st.text_input("What you found or changed", key=f"c2r-{tid}")
+                    learn = st.checkbox("Add this setting to the checklist for this issue (goes to the support lead)",
+                                        value=True, key=f"c2learn-{tid}")
+                    done = bool(setting.strip()) and bool(res.strip())
+                    if cfg:
+                        with st.expander("Checklist from checkpoint 1 (re-run only if it was skipped)"):
+                            for c in cfg["checks"]:
+                                st.markdown(f"- {c}")
                 elif verdict in ("Insufficient info - returned to L1", "Not reproducible"):
                     if verdict == "Not reproducible":
                         done = st.checkbox("Confirmed with client it is still happening", key=f"c2s-{tid}")
@@ -352,23 +364,28 @@ with tab_ws:
                                "a bug. If you're sure it's a different problem, raise it with engineering on the "
                                "linked ticket, with evidence.")
                 else:
-                    why = st.text_area("Why is this still an engineering issue?", key=f"why-{tid}")
+                    why = st.text_area("Only if re-escalating: why is this still an engineering issue?", key=f"why-{tid}")
 
             st.divider()
             b1, b2, b3 = st.columns(3)
-            if b1.button("✅ Resolved at L1 → closure check", key=f"fix2-{tid}"):
-                log(f"Resolved at L1 after return ({verdict})", tid); st.success("Logged. Run checkpoint 3.")
+            def log_learning():
+                if verdict == "Config issue - returned to L1" and learn and setting.strip():
+                    log(f"Checklist update suggested: {setting.strip()}", tid)
+            if b1.button("✅ Resolved at L1 → closure check", key=f"fix2-{tid}",
+                         disabled=verdict == "Config issue - returned to L1" and not done):
+                log(f"Resolved at L1 after return ({verdict})", tid); log_learning()
+                st.success("Logged. Run checkpoint 3.")
             client_side2 = verdict == "Config issue - returned to L1" and bool(cfg and cfg["client_side"])
             if client_side2 and b2.button("👤 Client must change setting", key=f"cli2-{tid}", disabled=not done):
-                log("Sent fix steps to client admin (after return)", tid)
+                log("Sent fix steps to client admin (after return)", tid); log_learning()
                 st.info("Logged. Message for the client admin:")
                 show_message(client_message(res))
             can_re = done and bool(why.strip()) and not blocked
             if b3.button("🔁 Re-escalate", key=f"re2-{tid}", disabled=not can_re, type="primary"):
                 log("Re-escalated with evidence", tid); st.success("Re-escalated with evidence.")
-            if client_side2 and not done:
-                st.caption("🔒 \"Client must change setting\" unlocks after the checks are ticked and you've written "
-                           "what you found.")
+            if verdict == "Config issue - returned to L1" and not done:
+                st.caption("🔒 \"Resolved\" and \"Client must change setting\" unlock once you've noted the setting "
+                           "engineering named and what you found or changed.")
             if blocked:
                 st.caption("🔒 Re-escalation is not allowed for this verdict.")
             elif not can_re:
