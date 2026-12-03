@@ -254,7 +254,7 @@ CLIENT_STEP_DEFAULT = "please update the setting described above in your account
 
 # --- Checkpoint 2: what to do for each engineering return type ----------------------
 RETURN_ACTIONS = {
-    "Config issue - returned to L1": "Engineering says this is a SETTING, not a bug. Run the config checks below and fix it at L1 (or send steps to the client admin).",
+    "Config issue - returned to L1": "Engineering says this is a SETTING, not a bug. Find the setting they named, fix it at L1 (or send steps to the client admin), and add it to the checklist if it wasn't there.",
     "Insufficient info - returned to L1": "Engineering could not start. Collect every required field below before re-escalating.",
     "Not reproducible": "Engineering could not recreate it. Confirm it is still happening and capture fresh evidence (time, trip ID, screenshot).",
     "Not a bug - how-to": "Working as designed. Answer the client from the help docs and close.",
