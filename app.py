@@ -113,7 +113,15 @@ if "log" not in st.session_state:
 
 
 def log(action, ticket):
-    st.session_state.log.append({"ticket": ticket, "action": action})
+    st.session_state.log.append({"Ticket": ticket, "Action": action})
+
+
+def show_message(text):
+    """Readable, wrapped, copyable message (no code colouring)."""
+    try:
+        st.code(text, language=None, wrap_lines=True)
+    except TypeError:  # older Streamlit without wrap_lines
+        st.text_area("Message", text, height=140)
 
 
 # ---------------------------------------------------------------- UI: header + sidebar
@@ -154,7 +162,10 @@ with tab_queue:
     else:
         st.dataframe(
             mine[["ticket_id", "next_action", "priority", "age_days", "client_name", "category",
-                  "description", "eng_handoffs"]].rename(columns={"eng_handoffs": "trips_to_eng"}),
+                  "description", "eng_handoffs"]].rename(columns={
+                "ticket_id": "Ticket", "next_action": "Next action", "priority": "Priority", "age_days": "Age (days)",
+                "client_name": "Client", "category": "Category", "description": "Issue",
+                "eng_handoffs": "Trips to eng"}),
             hide_index=True)
         st.caption("Sorted: returned tickets first, then P1→P4, then oldest. "
                    "Open the ticket in the Ticket workspace tab.")
@@ -163,8 +174,8 @@ with tab_queue:
     st.subheader("Whole team on 30 Sep")
     allopen = df[df.status.str.startswith("Open")].copy()
     allopen["next_action"] = allopen.apply(next_action, axis=1)
-    st.dataframe(allopen.groupby("next_action").size().rename("tickets").reset_index(),
-                 hide_index=True)
+    st.dataframe(allopen.groupby("next_action").size().rename("Tickets").reset_index()
+                 .rename(columns={"next_action": "Next action"}), hide_index=True)
     st.caption("29 of the 48 open tickets sit with L1, not engineering.")
 
 # ---------------------------------------------------------------- TAB 2: ticket workspace
@@ -212,11 +223,39 @@ with tab_ws:
         bounced = int(h[h.outcome.isin(AVOIDABLE)].tickets.sum())
         st.markdown(f"**Past escalations of this issue (before this ticket): {total}** — "
                     f"**{bounced} ({bounced/total:.0%})** were not engineering work")
-        st.dataframe(h, hide_index=True)
+        st.dataframe(h.rename(columns={"outcome": "Engineering verdict", "tickets": "Tickets"}), hide_index=True)
 
     def info_fields(key):
         vals = [st.text_input(f, key=f"{key}-{i}") for i, f in enumerate(required)]
         return all(v.strip() for v in vals), dict(zip(required, vals))
+
+    def client_message(found):
+        """Message to the client admin: what the agent found + one specific step, in the client's words."""
+        step = rules.CLIENT_STEPS.get(row.issue, rules.CLIENT_STEP_DEFAULT)
+        return (f"Hi, we looked into \"{row.description}\".\n"
+                f"What we found: {found.strip()}\n"
+                f"This is controlled by a setting in your account, so it needs a quick change on your side: {step}\n"
+                "Please reply here once it's done and we'll confirm everything is working.")
+
+    def link_known_bug(key, hits):
+        """Link this ticket to an existing engineering ticket instead of raising a new one."""
+        st.markdown("**🔗 Link to a known bug** (instead of raising a new engineering ticket)")
+        if hits is not None and not hits.empty:
+            eng = st.selectbox("Engineering ticket to link to", hits.eng_ticket_id.dropna().unique().tolist(),
+                               key=f"lk-{key}",
+                               help="Most recent confirmed duplicate first. The original bug's own ID isn't in "
+                                    "the data; in v1 it comes from engineering's known-bugs list.")
+        else:
+            eng = st.text_input("Engineering ticket ID of the known bug (e.g. ENG-4615)", key=f"lk-{key}")
+        same = st.checkbox("I checked with engineering (or the ENG ticket) that it's the same bug", key=f"lkc-{key}")
+        if st.button("🔗 Link to known bug", key=f"lkb-{key}", disabled=not (eng and str(eng).strip() and same)):
+            log(f"Linked to known bug {eng}", tid)
+            st.success(f"Linked to {eng}. No new engineering ticket raised. Message for the client:")
+            show_message(f"Hi, thanks for reporting this. \"{row.description}\" is a known issue our engineering team "
+                    f"is already working on (ref {eng}). We've linked your ticket to it, so you'll be updated as soon "
+                    "as the fix is live. If it helps in the meantime, we can share a workaround.")
+        elif not same:
+            st.caption("🔒 Link unlocks once you confirm it's the same bug.")
 
     # ----- Checkpoint 1
     if cp == 1:
@@ -229,11 +268,16 @@ with tab_ws:
                 st.warning(f"⚠️ Engineering marked this issue as a **duplicate of a known bug** "
                            f"{len(hits)}× in the last {rules.KNOWN_ISSUE_WINDOW_DAYS} days. "
                            "Check with engineering whether it's the same bug before raising a new ticket.")
-                st.dataframe(hits, hide_index=True)
+                st.dataframe(hits.rename(columns={"ticket_id": "Ticket", "client_name": "Client",
+                                                  "eng_ticket_id": "Eng ticket", "first_closed_at": "Closed on"}),
+                             hide_index=True)
                 st.caption("Warning only, not a block: in backtest this rule caught 32 of 56 duplicates "
                            "but also fired on 53 real bugs.")
+                link_known_bug(f"c1-{tid}", hits)
             else:
                 st.success("No engineering-confirmed duplicate of this issue in the last 30 days.")
+                with st.expander("Know it's an existing bug? Link it instead of escalating"):
+                    link_known_bug(f"c1-{tid}", None)
         with col2:
             cfg_done = True
             if cfg:
@@ -250,18 +294,19 @@ with tab_ws:
         b1, b2, b3 = st.columns(3)
         if b1.button("✅ Fixed at L1 → go to closure check", key=f"fix1-{tid}"):
             log("Fixed at L1 (no escalation)", tid); st.success("Logged. Run checkpoint 3 before closing.")
-        if b2.button("👤 Client must change setting", key=f"cli1-{tid}",
-                     disabled=not (cfg and cfg["client_side"])):
-            log("Sent steps to client admin", tid)
+        client_side = bool(cfg and cfg["client_side"])
+        if b2.button("👤 Client must change setting", key=f"cli1-{tid}", disabled=not (client_side and cfg_done)):
+            log("Sent fix steps to client admin", tid)
             st.info("Logged. Message for the client admin:")
-            st.code(f"Hi, we checked {row.description.lower()}. It's caused by a setting in your "
-                    f"account. Please do the following: " + "; ".join(cfg["checks"]) +
-                    ". Reply here once done and we'll confirm it's working.")
+            show_message(client_message(result))
+        if client_side and not cfg_done:
+            st.caption("🔒 \"Client must change setting\" unlocks after the checks are ticked and you've written "
+                       "what you found; the client message uses it.")
         can_escalate = cfg_done and info_ok
         if b3.button("🔁 Escalate to engineering", key=f"esc1-{tid}", disabled=not can_escalate, type="primary"):
             log("Escalated with full package", tid)
             st.success("Escalation package created:")
-            st.code("\n".join([f"[{row.ticket_id}] {row.priority} · {row.client_name}",
+            show_message("\n".join([f"[{row.ticket_id}] {row.priority} · {row.client_name}",
                                f"Issue: {row.description}"] +
                               [f"{k}: {v}" for k, v in info.items()] +
                               ([f"Config checks done: {', '.join(cfg['checks'])}"] if cfg else [])))
@@ -283,6 +328,7 @@ with tab_ws:
             st.caption(f"This ticket went to engineering {trips}× in real life. Each extra trip ≈ "
                        f"+{HOURS_PER_EXTRA_TRIP}h for the client. The specific reason text is not in "
                        "today's data; in rollout engineering fills a short return form.")
+            blocked = verdict in ("Duplicate of known issue", "Not a bug - how-to")
             col1, col2 = st.columns(2)
             with col1:
                 history_panel()
@@ -298,16 +344,31 @@ with tab_ws:
                         done = st.checkbox("Confirmed with client it is still happening", key=f"c2s-{tid}")
                     ok, _ = info_fields(f"c2i-{tid}")
                     done = done and ok
-                why = st.text_area("Why is this still an engineering issue?", key=f"why-{tid}")
+                if verdict == "Duplicate of known issue":
+                    link_known_bug(f"c2-{tid}", known_issue_hits(row.issue, as_of, row.ticket_id))
+                if blocked:
+                    why = ""
+                    st.caption("Re-escalation is off for this verdict: engineering already has this bug, or it isn't "
+                               "a bug. If you're sure it's a different problem, raise it with engineering on the "
+                               "linked ticket, with evidence.")
+                else:
+                    why = st.text_area("Why is this still an engineering issue?", key=f"why-{tid}")
 
             st.divider()
-            b1, b2 = st.columns(2)
+            b1, b2, b3 = st.columns(3)
             if b1.button("✅ Resolved at L1 → closure check", key=f"fix2-{tid}"):
                 log(f"Resolved at L1 after return ({verdict})", tid); st.success("Logged. Run checkpoint 3.")
-            blocked = verdict in ("Duplicate of known issue", "Not a bug - how-to")
+            client_side2 = verdict == "Config issue - returned to L1" and bool(cfg and cfg["client_side"])
+            if client_side2 and b2.button("👤 Client must change setting", key=f"cli2-{tid}", disabled=not done):
+                log("Sent fix steps to client admin (after return)", tid)
+                st.info("Logged. Message for the client admin:")
+                show_message(client_message(res))
             can_re = done and bool(why.strip()) and not blocked
-            if b2.button("🔁 Re-escalate", key=f"re2-{tid}", disabled=not can_re, type="primary"):
+            if b3.button("🔁 Re-escalate", key=f"re2-{tid}", disabled=not can_re, type="primary"):
                 log("Re-escalated with evidence", tid); st.success("Re-escalated with evidence.")
+            if client_side2 and not done:
+                st.caption("🔒 \"Client must change setting\" unlocks after the checks are ticked and you've written "
+                           "what you found.")
             if blocked:
                 st.caption("🔒 Re-escalation is not allowed for this verdict.")
             elif not can_re:
@@ -329,8 +390,8 @@ with tab_ws:
         conf = True
         if need:
             st.warning("Reopens are common here. Get the client to confirm it's fixed before closing.")
-            st.code(f"Hi, we've fixed {row.description.lower()}. Could you confirm it's working on your side? "
-                    "We'll close the ticket once you confirm.")
+            show_message(f"Hi, we've fixed the issue you reported (\"{row.description}\"). Could you confirm it's "
+                         "working on your side? We'll close the ticket once you confirm.")
             conf = st.checkbox("Client confirmed it's fixed", key=f"c3c-{tid}")
         else:
             st.success("Low reopen risk. You can close once the resolution note is filled.")
@@ -470,8 +531,10 @@ with tab_impact:
               GROUP BY ALL)
             SELECT actual AS real_outcome, count(*) FILTER (WHERE hits > 0) AS warned, count(*) AS escalations
             FROM f GROUP BY 1 ORDER BY 3 DESC""")
-        st.dataframe(kb, hide_index=True)
-        st.caption("It warns on most duplicates but also on many real bugs. That's why it is a warning, not a block.")
+        st.dataframe(kb.rename(columns={"real_outcome": "What it really was", "warned": "Warning shown",
+                                        "escalations": "Escalations"}), hide_index=True)
+        st.caption("It warns on more than half of the duplicates, but also on many real bugs. "
+                   "That's why it is a warning, not a block.")
 
 # ---------------------------------------------------------------- TAB 4: weekly metrics
 with tab_weekly:
@@ -504,20 +567,31 @@ with tab_weekly:
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Main metric: % of escalations sent back (config + missing info)**")
-        st.line_chart(w.set_index("week")[["pct_sent_back", "sent_back_4wk_rolling", "target"]])
+        st.line_chart(w.set_index("week")[["pct_sent_back", "sent_back_4wk_rolling", "target"]]
+                      .rename(columns={"pct_sent_back": "Weekly %", "sent_back_4wk_rolling": "4-week rolling %",
+                                       "target": "Target (25%)"}),
+                      y=["Weekly %", "4-week rolling %", "Target (25%)"],
+                      color=["#9ecae1", "#08519c", "#d62728"])
         st.caption("Weekly values swing a lot, so the decision uses the 4-week rolling line against the 25% target.")
     with c2:
         st.markdown("**Outcome: open tickets at week end**")
-        st.line_chart(w.set_index("week")[["open_at_week_end"]])
+        st.line_chart(w.set_index("week")[["open_at_week_end"]].rename(columns={"open_at_week_end": "Open tickets"}))
     c3, c4 = st.columns(2)
     with c3:
         st.markdown("**Repeat trips to engineering and duplicates**")
-        st.line_chart(w.set_index("week")[["repeat_trips", "duplicates"]])
+        st.line_chart(w.set_index("week")[["repeat_trips", "duplicates"]]
+                      .rename(columns={"repeat_trips": "Repeat trips", "duplicates": "Duplicates"}))
     with c4:
         st.markdown("**Guardrail: reopen rate (%)**")
-        st.line_chart(w.set_index("week")[["reopen_rate"]])
+        st.line_chart(w.set_index("week")[["reopen_rate"]].rename(columns={"reopen_rate": "Reopen rate %"}))
     st.dataframe(w[["week", "tickets", "escalations", "pct_sent_back", "sent_back_4wk_rolling", "repeat_trips",
-                    "duplicates", "reopen_rate", "open_at_week_end"]].rename(columns={"week": "week_starting"}),
+                    "duplicates", "reopen_rate", "open_at_week_end"]].rename(columns={
+                        "week": "Week starting", "tickets": "Tickets", "escalations": "Escalations",
+                        "pct_sent_back": "Sent back %", "sent_back_4wk_rolling": "Sent back % (4-wk rolling)",
+                        "repeat_trips": "Repeat trips", "duplicates": "Duplicates", "reopen_rate": "Reopen rate %",
+                        "open_at_week_end": "Open at week end"}).assign(**{
+                        "Sent back % (4-wk rolling)": lambda d: d["Sent back % (4-wk rolling)"].map(
+                            lambda v: "—" if pd.isna(v) else f"{v:.1f}")}),
                  hide_index=True)
     st.caption("Weeks start on Monday and are grouped by ticket creation date, so the first week (29 Jun) is partial. "
                "The last 1–2 weeks are incomplete: some of those tickets were still open on 30 Sep, so their "
@@ -534,7 +608,7 @@ go wrong today:
 
 | Checkpoint | When | What it does | Problem in the data |
 |---|---|---|---|
-| 1 · Before escalating | Agent is about to escalate | Config checks for the issue, required info for engineering, known-issue warning | 275 of 486 escalations (57%) were not engineering work |
+| 1 · Before escalating | Agent is about to escalate | Config checks for the issue, required info for engineering, known-bug warning with a "link to known bug" option, a specific fix message for the client | 275 of 486 escalations (57%) were not engineering work |
 | 2 · Returned by eng | Engineering sends it back | Shows the verdict; re-escalation locked until it's addressed | 291 of 777 trips to engineering were repeats |
 | 3 · Before closing | Agent is about to close | Client confirmation where reopens are common | 151 tickets reopened; one agent caused 42% of them |
 
@@ -547,9 +621,9 @@ go wrong today:
 
 ### What it deliberately does not do
 - No AI / text classification (descriptions are templated; rules are easier to trust and explain).
-- No integration with a real ticketing tool, no logins.
-- Doesn't fix the bugs themselves. The weekly metrics and the "engineering lever" in the Impact tab show why the
-  top recurring issues should go to engineering's backlog.
+- No integration with a real ticketing tool and no logins. Actions are logged for the session only; in v1 the gate
+  lives inside the ticketing tool, so fields become mandatory and every action is logged.
+- Doesn't fix the bugs itself. The Monday review's bug list sends the top recurring issues to engineering every week.
 """)
 
 
@@ -621,7 +695,7 @@ with tab_bugs:
     st.subheader("2 · Which recurring issues should engineering fix first?")
     st.caption("Ranked by how much each issue added to September's average open tickets, i.e. by open time, "
                "not by ticket count. The support lead sends the top 5 to engineering every Monday. "
-               "'suggested_owner' is a simple rule: engineering-confirmed bugs (fixed + duplicates) vs config/how-to "
+               "'Suggested owner' is a simple rule: engineering-confirmed bugs (fixed + duplicates) vs config/how-to "
                "returns in September.")
     bc = pd.DataFrame(bug_contrib(), columns=["issue", "avg_open_added"])
     stats = q("""
@@ -639,8 +713,12 @@ with tab_bugs:
     top10["suggested_owner"] = np.where(
         top10.fixed_by_eng + top10.duplicates >= top10.config_or_howto,
         "Engineering: fix the bug", "Support: config check / help doc")
-    st.dataframe(top10[["issue", "category", "avg_open_added", "sep_tickets", "escalated", "fixed_by_eng",
-                        "duplicates", "config_or_howto", "suggested_owner"]], hide_index=True)
+    st.dataframe(top10[["issue", "avg_open_added", "suggested_owner", "sep_tickets", "escalated", "fixed_by_eng",
+                        "duplicates", "config_or_howto", "category"]].rename(columns={
+                            "issue": "Issue", "category": "Category", "avg_open_added": "Adds to avg open (Sep)",
+                            "sep_tickets": "Sep tickets", "escalated": "Escalated", "fixed_by_eng": "Fixed by eng",
+                            "duplicates": "Duplicates", "config_or_howto": "Config / how-to",
+                            "suggested_owner": "Suggested owner"}), hide_index=True)
     top5 = top10.avg_open_added.head(5).sum()
     st.info(f"The top 5 issues together added about {top5:.1f} tickets to September's average open count "
             f"of {base_avg0:.1f}. This is an upper bound: it assumes a fix removes every ticket with that "
@@ -669,7 +747,9 @@ with tab_lead:
     r1, r2 = st.columns(2)
     r1.metric("Clients at risk in September", len(risk))
     r2.metric("Enterprise clients at risk", f"{ent_risk} of {ent_total}", help="Share of all Enterprise clients")
-    st.dataframe(risk, hide_index=True)
+    st.dataframe(risk.rename(columns={"client_name": "Client", "client_tier": "Tier", "sep_tickets": "Sep tickets",
+                                      "bounced_2plus": "Went to eng 2+ times", "reopened": "Reopened",
+                                      "csat_1_or_2": "CSAT 1–2", "still_open": "Still open"}), hide_index=True)
 
 # ---------------------------------------------------------------- sidebar log (rendered last so clicks show)
 with log_box.container():
