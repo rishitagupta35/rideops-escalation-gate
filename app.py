@@ -338,14 +338,22 @@ with tab_ws:
                     prev = st.session_state.get(f"c1r-{tid}", "")
                     if prev:
                         st.success(f"Already checked at checkpoint 1: {prev}")
-                    st.markdown("**Engineering says it's a setting. Which one?** The checklist didn't catch it, "
-                                "so it's likely a setting that isn't on the list yet.")
-                    setting = st.text_input("Setting engineering named in their return note", key=f"c2set-{tid}",
-                                            help="Not in today's data. In v1 engineering picks it from a short "
-                                                 "return form.")
+                    with st.container(border=True):
+                        st.markdown("**Engineering's return note** · demo: you play engineering here")
+                        opts = rules.RETURN_SETTINGS.get(row.issue, rules.RETURN_SETTING_DEFAULT) + ["Other (type it)"]
+                        pick = st.selectbox("Setting engineering says is wrong", opts, key=f"c2set-{tid}",
+                                            help="Not in today's data. In v1 engineering picks this from a short "
+                                                 "return form when they send the ticket back, and the agent only "
+                                                 "sees the result below. Options are example assumptions.")
+                        setting = (st.text_input("Setting (engineering's words)", key=f"c2seto-{tid}")
+                                   if pick == "Other (type it)" else pick)
+                    if setting.strip():
+                        st.info(f"🛠️ **Engineering says the problem is:** {setting}")
+                    st.caption("If this setting is already on the checkpoint 1 checklist, that check was skipped or "
+                               "missed. If it isn't, add it so checkpoint 1 catches it next time.")
                     res = st.text_input("What you found or changed", key=f"c2r-{tid}")
-                    learn = st.checkbox("Add this setting to the checklist for this issue (goes to the support lead)",
-                                        value=True, key=f"c2learn-{tid}")
+                    learn = st.checkbox("Not on the checklist yet: add it for this issue (goes to the support lead)",
+                                        value=False, key=f"c2learn-{tid}")
                     done = bool(setting.strip()) and bool(res.strip())
                     if cfg:
                         with st.expander("Checklist from checkpoint 1 (re-run only if it was skipped)"):
