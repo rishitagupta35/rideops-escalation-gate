@@ -229,6 +229,29 @@ CONFIG_CHECKS = {
     },
 }
 
+# --- Client-facing fix steps for settings the client admin controls ----------------
+# Used in the message to the client admin. Written in the client's words, not the agent's checklist.
+# Menu names are not in the data, so these describe the setting, not an exact menu path.
+CLIENT_STEPS = {
+    "Booking cutoff changed but roster still uses old cutoff":
+        "please open the booking settings for the affected site and shift, check the new cutoff time is saved, and save it again if needed.",
+    "Ad-hoc booking done by admin not reflecting for employee":
+        "please switch on ad-hoc booking for this site and shift, and make sure the booking is made before the ad-hoc cutoff time.",
+    "Roster uploaded via Excel but N employees missing":
+        "please re-upload the roster using the latest template, and check the missing employees are marked active in your employee list.",
+    "Employees booked for N PM shift not showing in roster":
+        "please check this shift timing is active for the site, and that bookings are made before the shift's cutoff.",
+    "Employees booked for N AM shift not showing in roster":
+        "please check this shift timing is active for the site, and that bookings are made before the shift's cutoff.",
+    "Employees booked for night shift not showing in roster":
+        "please check the night-shift timing is active for the site, and that bookings are made before its cutoff.",
+    "Tracking link not opening for security team":
+        "please give the security team's user access to tracking links in your account settings, then try a freshly generated link.",
+    "Scheduled report email not received":
+        "please add or correct the missing email address in the report's recipient list, and ask your IT team to allow emails from our reports address.",
+}
+CLIENT_STEP_DEFAULT = "please update the setting described above in your account."
+
 # --- Checkpoint 2: what to do for each engineering return type ----------------------
 RETURN_ACTIONS = {
     "Config issue - returned to L1": "Engineering says this is a SETTING, not a bug. Run the config checks below and fix it at L1 (or send steps to the client admin).",
