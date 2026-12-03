@@ -14,7 +14,7 @@ An internal tool for **L1 support agents** at RideOps. It adds a short check at 
 
 1. **Start here**: the problem, the three checkpoints and the replay impact on one screen, plus a 5-minute demo path.
 2. **Agent · My queue**: an agent's open tickets on 30 Sep, sorted so returned tickets come first, then P1→P4, then oldest.
-3. **Agent · Ticket workspace**: runs the checkpoint for any ticket. Buttons stay locked until the checks are done.
+3. **Agent · Ticket workspace**: runs the checkpoint for any ticket. Buttons stay locked until the checks are done. The agent can also link a ticket to a known bug instead of raising a new engineering ticket, and send the client admin a message with what was found and the one setting to change.
 4. **Lead · Monday review**: (1) the success measures week by week, with the 4-week rolling sent-back rate against the 25% target; (2) recurring issues ranked by the open time they added, for a weekly top-5 review with engineering (the lever on incoming volume); (3) clients at risk this month, for the account managers.
 5. **Impact (backtest)**: replays Jul–Sep with the checkpoints applied. You can change the adoption %, the hours saved per avoided trip (40–70 h) and switch on bug fixes.
 6. **How it works**: summary and assumptions.
