@@ -86,18 +86,35 @@ def reopen_rate(col, value, as_of):
 
 
 # ---------------------------------------------------------------- queue logic
+@st.cache_data
+def verdict_min_hours():
+    """Fastest time (hours from creation) engineering has ever reached each verdict, from closed tickets.
+    For tickets still open on 30 Sep, the data's eng_outcome can hold the final verdict before it happened
+    (e.g. 'Fixed' on a ticket created 6 hours earlier). A verdict faster than the fastest ever seen is
+    treated as not back yet."""
+    r = q("""
+        SELECT eng_outcome, min(date_diff('second', created_at, first_closed_at)) / 3600.0 AS h
+        FROM t WHERE esc AND first_closed_at IS NOT NULL GROUP BY 1
+    """)
+    return dict(zip(r.eng_outcome, r.h))
+
+
 def next_action(row):
     if row.status == "Open - with Engineering":
         return "⏳ Waiting on engineering"
-    if row.esc and row.eng_outcome == "Fixed":
-        return "3️⃣ Eng fixed → confirm & close"
     if row.esc and pd.notna(row.eng_outcome):
+        age_h = (PULL_TIME - pd.Timestamp(row.created_at)).total_seconds() / 3600
+        if age_h < verdict_min_hours().get(row.eng_outcome, 0):
+            return "⏳ Escalated, verdict not back yet"
+        if row.eng_outcome == "Fixed":
+            return "3️⃣ Eng fixed → confirm & close"
         return "2️⃣ Returned by eng → fix reason"
     return "1️⃣ Work it (run pre-check before escalating)"
 
 
 ACTION_ORDER = {"2️⃣ Returned by eng → fix reason": 0, "3️⃣ Eng fixed → confirm & close": 1,
-                "1️⃣ Work it (run pre-check before escalating)": 2, "⏳ Waiting on engineering": 3}
+                "1️⃣ Work it (run pre-check before escalating)": 2, "⏳ Waiting on engineering": 3,
+                "⏳ Escalated, verdict not back yet": 3}
 
 
 def suggested_checkpoint(row):
